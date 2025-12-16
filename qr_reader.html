@@ -2,10 +2,10 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <title>QR読み取りプロトタイプ</title>
+  <title>QR読み取り（PC自動送信付き）</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-  <!-- QR読み取り用ライブラリ（html5-qrcode）CDN -->
+  <!-- html5-qrcode CDN -->
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 
   <style>
@@ -15,10 +15,7 @@
       padding: 1rem;
       background: #f5f5f5;
     }
-    h1 {
-      font-size: 1.2rem;
-      margin-bottom: 0.5rem;
-    }
+    h1 { font-size: 1.1rem; margin-bottom: 0.5rem; }
     #reader {
       width: 100%;
       max-width: 400px;
@@ -30,120 +27,139 @@
       background: #fff;
       border-radius: 8px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+      font-size: 0.9rem;
     }
-    .result-label {
-      font-size: 0.85rem;
-      color: #555;
-      margin-bottom: 0.25rem;
-    }
-    #result-text {
-      word-break: break-all;
-      font-size: 0.95rem;
-      margin-bottom: 0.5rem;
-    }
+    .label { color: #555; margin-bottom: 0.25rem; }
+    #result-text { word-break: break-all; margin-bottom: 0.25rem; }
+    #status-text { font-size: 0.8rem; color: #666; }
     button {
-      padding: 0.5rem 0.75rem;
+      margin-top: 0.5rem;
+      padding: 0.4rem 0.7rem;
       border-radius: 6px;
       border: none;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       cursor: pointer;
     }
-    #copy-btn {
-      background: #1976d2;
-      color: white;
-    }
-    #scan-again-btn {
-      background: #e0e0e0;
-      margin-left: 0.5rem;
-    }
-    .info {
-      font-size: 0.8rem;
-      color: #666;
-      margin-top: 0.5rem;
-    }
+    #restart-btn { background: #e0e0e0; }
   </style>
 </head>
 <body>
-  <h1>QR読み取りプロトタイプ</h1>
-  <p class="info">
-    カメラの使用を許可して、QRコードをかざしてください。<br>
-    読み取った内容は下に表示されます。
+  <h1>QR読み取り（自動送信プロトタイプ）</h1>
+  <p style="font-size:0.8rem;color:#666;">
+    1. カメラ許可<br>
+    2. QRをかざすと、内容が表示されてPCへ自動送信されます。
   </p>
 
-  <!-- カメラ映像とスキャン枠 -->
   <div id="reader"></div>
 
-  <!-- 結果表示 -->
   <div class="result-box">
-    <div class="result-label">読み取った内容：</div>
-    <div id="result-text">(まだ何も読み取っていません)</div>
-    <button id="copy-btn" disabled>コピー</button>
-    <button id="scan-again-btn" disabled>もう一度スキャン</button>
-    <div class="info">
-      ※コピーしてメールやメモアプリ経由でPCへ送るか、<br>
-      PCでこのページを開いてそのままExcelへ貼り付けて使ってください。
-    </div>
+    <div class="label">読み取った内容：</div>
+    <div id="result-text">(まだ読み取っていません)</div>
+    <div class="label">送信ステータス：</div>
+    <div id="status-text">(未送信)</div>
+    <button id="restart-btn" disabled>もう一度スキャン</button>
   </div>
 
   <script>
-    let scanner = null;
-    let lastText = "";
+    // ★★ ここをあなたのPCのIPに変える ★★
+    // 例： "http://192.168.1.23:5000/qr"
+    const PC_ENDPOINT = "http://192.168.1.23:5000/qr";
 
-    function startScanner() {
-      const qrRegionId = "reader";
-      const config = {
-        fps: 10,
-        qrbox: 250,
-        // 背面カメラを優先（対応しているブラウザ・端末のみ）
-        supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
-      };
+    let html5QrCode = null;
+    let scanning = false;
 
-      scanner = new Html5QrcodeScanner(qrRegionId, config, false);
+    const resultText = document.getElementById("result-text");
+    const statusText = document.getElementById("status-text");
+    const restartBtn = document.getElementById("restart-btn");
 
-      scanner.render(onScanSuccess, onScanFailure);
-    }
+    // 背面カメラ優先でスタート
+    async function startScanner() {
+      if (scanning) return;
+      scanning = true;
+      statusText.textContent = "カメラ起動中…";
 
-    function onScanSuccess(decodedText, decodedResult) {
-      // 一度読めたら止める
-      if (scanner) {
-        scanner.clear().catch(err => console.error("clear error", err));
-      }
-
-      lastText = decodedText;
-      document.getElementById("result-text").textContent = decodedText;
-      document.getElementById("copy-btn").disabled = false;
-      document.getElementById("scan-again-btn").disabled = false;
-    }
-
-    function onScanFailure(error) {
-      // 読み取り失敗時は何もしない（ログだけ）
-      // console.log(error);
-    }
-
-    document.getElementById("copy-btn").addEventListener("click", async () => {
-      if (!lastText) return;
       try {
-        await navigator.clipboard.writeText(lastText);
-        alert("読み取った内容をクリップボードにコピーしました。");
-      } catch (e) {
-        alert("コピーに失敗しました。ブラウザの制限の可能性があります。");
-      }
-    });
+        // reader 要素に描画
+        html5QrCode = new Html5Qrcode("reader");
 
-    document.getElementById("scan-again-btn").addEventListener("click", () => {
-      document.getElementById("result-text").textContent = "(再スキャン中…)";
-      document.getElementById("copy-btn").disabled = true;
-      document.getElementById("scan-again-btn").disabled = true;
-      lastText = "";
+        await html5QrCode.start(
+          // ★背面カメラ優先
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 }
+          },
+          onScanSuccess,
+          onScanFailure
+        );
+
+        statusText.textContent = "スキャン中…QRコードをかざしてください。";
+
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = "カメラ起動に失敗しました：" + err;
+        scanning = false;
+      }
+    }
+
+    async function stopScanner() {
+      if (html5QrCode && scanning) {
+        try {
+          await html5QrCode.stop();
+          await html5QrCode.clear();
+        } catch (err) {
+          console.error("stop error", err);
+        }
+      }
+      scanning = false;
+    }
+
+    // 読み取り成功時
+    async function onScanSuccess(decodedText, decodedResult) {
+      // 一旦止める（連続読み取り防止）
+      await stopScanner();
+
+      resultText.textContent = decodedText;
+      statusText.textContent = "PCへ送信中…";
+      restartBtn.disabled = true;
+
+      // PCへ自動送信
+      try {
+        await fetch(PC_ENDPOINT, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8"
+          },
+          body: decodedText,
+          // CORS問題を簡略化するためno-cors
+          mode: "no-cors",
+          cache: "no-cache"
+        });
+
+        statusText.textContent = "PCへ送信完了（ログに記録されているはずです）";
+      } catch (e) {
+        console.error(e);
+        statusText.textContent = "PCへの送信に失敗しました：" + e;
+      }
+
+      restartBtn.disabled = false;
+    }
+
+    // 読み取り失敗は基本無視
+    function onScanFailure(error) {
+      // console.warn(error);
+    }
+
+    restartBtn.addEventListener("click", () => {
+      resultText.textContent = "(再スキャン待機中…)";
+      statusText.textContent = "カメラ起動中…";
+      restartBtn.disabled = true;
       startScanner();
     });
 
-    // ページ読み込み時にスキャナ開始
     window.addEventListener("load", () => {
       startScanner();
     });
   </script>
 </body>
 </html>
-
-
